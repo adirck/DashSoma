@@ -1,5 +1,5 @@
 import { API_URL, REFRESH_SECONDS } from './config.js?v=63';
-import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=62';
+import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=64';
 import { origemDaResposta, indicadorDados } from './status-dados.js';
 import {cadastroQueue, lockCadastro, unlockCadastro} from "./cadastro-fila.js";
 const sessionKey='dashhughes-session', perfilKey='dashsoma-perfil';

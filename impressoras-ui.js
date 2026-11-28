@@ -211,6 +211,40 @@ function abrirRelatorio(modal, dados, pendentes) {
  atualizarContagem();
 }
 
+export function linhasComSerieDuplicada(linhas) {
+ const porSerie = new Map();
+ for (const linha of linhas) {
+  const serie = String(linha.serie ?? '').trim();
+  if (!linha.id || !serie) continue;
+  const chave = serie.toUpperCase();
+  if (!porSerie.has(chave)) porSerie.set(chave, []);
+  porSerie.get(chave).push(linha);
+ }
+ return [...porSerie.entries()]
+  .filter(([, grupo]) => grupo.length > 1)
+  .sort(([a], [b]) => a.localeCompare(b, 'pt-BR'))
+  .flatMap(([, grupo]) => grupo.sort((a, b) =>
+   (a.loja ?? '').localeCompare(b.loja ?? '', 'pt-BR')));
+}
+
+async function baixarRelatorioDuplicadas(linhas) {
+ const {createWorkbook} = await import('./excel.mjs?v=51');
+ const bytes = createWorkbook(['Número de Série', 'Loja', 'Modelo'], linhas.map(linha => [
+  linha.serie.trim(), linha.loja?.trim() || 'Vínculo pendente', linha.modelo?.trim() || 'Não informado',
+ ]));
+ const url = URL.createObjectURL(new Blob([bytes], {
+  type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+ }));
+ try {
+  const link = elemento('a');
+  link.href = url;
+  link.download = 'impressoras-com-serie-duplicada.xlsx';
+  link.click();
+ } finally {
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+ }
+}
+
 export function renderImpressoras(conteudo, dados, atualizar, preferencias, corrigir, modal) {
  const caixa = elemento('section', undefined, 'surface report-page');
  const controles = elemento('div', undefined, 'log-filters cadastro-filters');
@@ -257,7 +291,30 @@ export function renderImpressoras(conteudo, dados, atualizar, preferencias, corr
   preferencias.ip=ip.selecionados();
   preencher();
  });
- controles.append(ip.campo, rotuloPendentes, botao, exportar);
+ const duplicadas = elemento('button', 'Gerar relatório de impressoras duplicadas', 'quiet');
+ duplicadas.type = 'button';
+ const statusDuplicadas = elemento('p', undefined, 'status-message');
+ statusDuplicadas.setAttribute('role', 'status');
+ duplicadas.onclick = async () => {
+  const linhas = linhasComSerieDuplicada(dados.linhas ?? []);
+  if (!linhas.length) {
+   statusDuplicadas.textContent = dados.ultimaColeta
+    ? 'Nenhum número de série duplicado encontrado.'
+    : 'Aguarde uma coleta do cadastro para gerar o relatório.';
+   return;
+  }
+  duplicadas.disabled = true;
+  statusDuplicadas.textContent = '';
+  try {
+   await baixarRelatorioDuplicadas(linhas);
+   statusDuplicadas.textContent = 'Relatório gerado com ' + linhas.length + ' registros.';
+  } catch {
+   statusDuplicadas.textContent = 'Não foi possível gerar o relatório de impressoras duplicadas.';
+  } finally {
+   duplicadas.disabled = false;
+  }
+ };
+ controles.append(ip.campo, rotuloPendentes, botao, exportar, duplicadas);
  status.textContent = dados.aviso ?? '';
  const data = dados.ultimaColeta ? new Date(dados.ultimaColeta) : null;
  resumo.textContent = data && Number.isFinite(data.getTime())
@@ -315,7 +372,7 @@ export function renderImpressoras(conteudo, dados, atualizar, preferencias, corr
   }
   lista.replaceChildren(tabela);
  }
- caixa.append(controles, resumo, status, lista);
+ caixa.append(controles, resumo, status, statusDuplicadas, lista);
  conteudo.append(caixa);
  preencher();
 }
