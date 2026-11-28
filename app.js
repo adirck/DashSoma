@@ -207,10 +207,53 @@ function drawBrandPie(canvas,slices,unit='ocorrência',plural='ocorrências'){
 }
 
 let resumoDoInventario=null;
+let evolucaoDasImpressoras=[];
+
+function cartaoEvolucaoImpressoras(){
+ const pontos=evolucaoDasImpressoras;
+ const ultimo=pontos.at(-1);
+ const card=colored(node('article',undefined,'stat-card printer-network-card'),{color:'#35c779'});
+ const label=node('div',undefined,'stat-label');
+ label.append(node('span',undefined,'dot'),node('span','Evolução Impressoras Rede'));
+ card.append(label,node('p','Impressoras com IP · última coleta de cada dia','stat-caption'));
+ if(!ultimo){
+  card.append(node('p',erroDoInventario?'Dados indisponíveis':'Aguardando dados da coleta','subtext'));
+  return card;
+ }
+ const formato=new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',timeZone:'America/Sao_Paulo'});
+ const grafico=node('div',undefined,'printer-network-chart');
+ const canvas=node('canvas');
+ canvas.setAttribute('role','img');
+ canvas.setAttribute('aria-label','Evolução de impressoras online. Última coleta em '+formato.format(ultimo.coleta)+': '+ultimo.online+' impressoras.');
+ grafico.append(canvas);
+ card.append(grafico);
+ if(pontos.length===1)card.append(node('p','Aguardando coleta de outro dia para comparar.','subtext'));
+ queueMicrotask(()=>{
+  if(!window.Chart||!canvas.isConnected)return;
+  charts.push(new window.Chart(canvas,{
+   type:'line',
+   data:{datasets:[{
+    label:'Impressoras online',data:pontos.map(ponto=>({x:Math.floor((ponto.coleta-10800000)/86400000),y:ponto.online})),
+    borderColor:'#35c779',backgroundColor:'#35c779',pointRadius:pontos.length===1?4:2,pointHoverRadius:5,
+   }]},
+   options:{responsive:true,maintainAspectRatio:false,animation:false,
+    scales:{x:{type:'linear',ticks:{precision:0,maxTicksLimit:4,maxRotation:0,
+     callback:dia=>formato.format(dia*86400000+10800000)}},
+     y:{beginAtZero:true,ticks:{precision:0,maxTicksLimit:4}}},
+    plugins:{legend:{display:false},tooltip:{callbacks:{
+     title:items=>formato.format(items[0].parsed.x*86400000+10800000),
+    }}},
+   },
+  }));
+ });
+ return card;
+}
+
 let erroDoInventario=false;
 
 function cartoesImpressoras(){
  const grade=node('div',undefined,'stats-grid printer-stats-grid');
+ grade.append(cartaoEvolucaoImpressoras());
  const resumo=resumoDoInventario;
  const tintas=resumo?.tintas.reduce((total,valor)=>total+valor,0)??0;
  const modelos=[
@@ -987,6 +1030,9 @@ async function refresh(){
     .then(([inventario,lojas])=>{
      if(controller.signal.aborted)return;
      resumoDoInventario=inventario.ultimaColeta?resumoImpressoras(inventario.linhas,lojas.lojas):null;
+     evolucaoDasImpressoras=inventario.evolucaoRede ?? (inventario.ultimaColeta?[{
+      coleta:inventario.ultimaColeta,online:inventario.linhas.filter(linha=>linha.ip?.trim()).length,
+     }]:[]);
      erroDoInventario=!resumoDoInventario;
     }).catch(()=>{
      if(!controller.signal.aborted)erroDoInventario=true;
