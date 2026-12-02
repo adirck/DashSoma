@@ -330,7 +330,29 @@ function statCards(){
  }return grid;
 }
 
-function showProblemList(name,rows,groups){
+const loadStoreContacts=()=>api('/api/cadastro/contatos',authOptions());
+const storeContacts=(contacts,row)=>contacts[String(row.host??'').trim().toUpperCase()]??[];
+
+function showStoreContacts(row){
+ const dialog=document.querySelector('#loja-dialog');
+ const content=modal('Contato · '+storeName(row));
+ const title=content.firstElementChild;
+ title.id='titulo-contato-loja';
+ dialog.setAttribute('aria-labelledby',title.id);
+ const feedback=node('p','Carregando contatos…','subtext');
+ feedback.setAttribute('role','status');
+ content.append(node('p',row.host,'subtext'),feedback);
+ loadStoreContacts().then(contacts=>{
+  if(!dialog.open||!feedback.isConnected)return;
+  const entries=storeContacts(contacts,row);
+  if(!entries.length){feedback.textContent='Contato pendente.';return;}
+  const list=node('ul');
+  for(const entry of entries)list.append(node('li',entry));
+  feedback.replaceWith(list);
+ }).catch(()=>{feedback.textContent='Não foi possível carregar os contatos. Feche e tente novamente.';});
+}
+
+function showProblemList(name,rows,groups,contacts){
  const dialog=document.querySelector('#loja-dialog'),content=document.querySelector('#loja-conteudo');
  const title=heading('Lista para a Hughes — '+name);
  title.id='titulo-lista-hughes';
@@ -343,6 +365,7 @@ function showProblemList(name,rows,groups){
  const entry=(row,index)=>[
   (index+1)+'. Loja: '+storeName(row),
   'Código: '+(row.host||'Não informado'),
+  ...(contacts?['Contato(s): '+(storeContacts(contacts,row).join(' | ')||'Pendente')]:[]),
   'Problema: '+simple(row.problema),
   'Início do problema: '+(Number.isFinite(timestamp(row.horario)) ? new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short'}).format(timestamp(row.horario)) : 'Não informado'),
  ].join('\n');
@@ -448,12 +471,24 @@ function distribution(){
  const recurrence=recurrenceRows(1),entry=node('div',undefined,'problem-action-row'),link=node('a',undefined,'problem-link'),label=node('div',undefined,'distribution-line');link.href='./?tela=reincidencias&v=51';label.append(node('span','Reincidência após normalização'),node('strong',recurrence.length));link.append(label,node('small','Portas com duas ou mais quedas nas últimas 24 horas','subtext'));const generate=node('button','Gerar lista','quiet generate-list');generate.setAttribute('aria-label','Gerar lista de reincidências');generate.onclick=()=>recurrenceMessage(recurrence,1);entry.append(link,generate);list.append(entry);
  const report=node('button','Gerar relatório total','primary total-report');
  report.type='button';
- report.onclick=()=>{
+ report.onclick=async()=>{
   const excluded=all.slice(0,6).map(row=>row[0]);
   const groups=top.filter(([name])=>name!==dualProblem).map(([name])=>({
    name,rows:rowsFor().filter(row=>name==='Outros'?!excluded.includes(simple(row.problema)):simple(row.problema)===name),
   })).filter(group=>group.rows.length);
-  showProblemList('Relatório consolidado de todos os problemas',rowsFor(),groups);
+  const rows=groups.flatMap(group=>group.rows);
+  report.disabled=true;
+  const originalLabel=report.textContent;
+  report.textContent='Carregando contatos…';
+  try{
+   const contacts=await loadStoreContacts();
+   showProblemList('Relatório consolidado de todos os problemas',rows,groups,contacts);
+  }catch{
+   status.textContent='Não foi possível carregar os contatos. Tente gerar o relatório novamente.';
+  }finally{
+   report.disabled=false;
+   report.textContent=originalLabel;
+  }
  };
  report.disabled=incidents.length===0;
  box.append(list,report);return box;
@@ -744,11 +779,11 @@ function renderCadastro(content){
    return normalizeCadastro([...Object.values(values),row.gerente].join(' ')).includes(term)
     && active.every(([key,value])=>normalizeCadastro(values[key]).includes(value));
   }).sort((a,b)=>storeName(a).localeCompare(storeName(b),'pt-BR'));
-  summary.textContent=rows.length+' de '+cadastro.lojas.length+' lojas';const table=node('table'),head=table.createTHead().insertRow();for(const label of ['Loja / Código','Marca','Gateway','Link 1','Link 2','Gerente','Supervisora / Supervisor',...(podeEditar()?['Ações']:[])])head.append(node('th',label));const body=table.createTBody();
-  for(const row of rows){const tr=body.insertRow(),name=tr.insertCell();name.append(node('strong',storeName(row)),node('small',row.host+(row.host==='SOM078F1'?' · Loja Duplicada':'')));tr.insertCell().textContent=brand(row);tr.insertCell().textContent=row.gateway||'Não informado';
+  summary.textContent=rows.length+' de '+cadastro.lojas.length+' lojas';const table=node('table'),head=table.createTHead().insertRow();for(const label of ['Loja / Código','Contato','Marca','Gateway','Link 1','Link 2','Gerente','Supervisora / Supervisor',...(podeEditar()?['Ações']:[])])head.append(node('th',label));const body=table.createTBody();
+  for(const row of rows){const tr=body.insertRow(),name=tr.insertCell();name.append(node('strong',storeName(row)),node('small',row.host+(row.host==='SOM078F1'?' · Loja Duplicada':'')));const contact=node('button','Ver contato','quiet');contact.type='button';contact.setAttribute('aria-label','Ver contato de '+storeName(row));contact.onclick=()=>showStoreContacts(row);tr.insertCell().append(contact);tr.insertCell().textContent=brand(row);tr.insertCell().textContent=row.gateway||'Não informado';
    for(const n of [1,2]){const cell=tr.insertCell();cell.append(node('div',[row['link'+n+'Operadora'],row['link'+n+'Velocidade']].filter(Boolean).join(' ')||'Não informado'));}
    tr.insertCell().textContent=row.gerente||'Não informado';const supervisor=tr.insertCell();if(podeEditar()){const choose=node('button',people.get(row.supervisorId)||'Selecionar responsável','quiet');choose.onclick=()=>editStoreCadastro(row);supervisor.append(choose);const edit=node('button','Editar cadastro','quiet');edit.onclick=()=>editStoreCadastro(row);tr.insertCell().append(edit);}else supervisor.textContent=people.get(row.supervisorId)||'Não informado';
-  }if(!rows.length){const cell=body.insertRow().insertCell();cell.colSpan=podeEditar()?8:7;cell.textContent='Nenhuma loja encontrada.';}list.replaceChildren(table);
+  }if(!rows.length){const cell=body.insertRow().insertCell();cell.colSpan=head.cells.length;cell.textContent='Nenhuma loja encontrada.';}list.replaceChildren(table);
  }search.oninput=()=>{cadastroQuery=search.value;update();};box.append(renderCadastroFila(),tools,filters,summary,list);content.append(box);update();
 }
 
