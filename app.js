@@ -2,6 +2,7 @@ import { API_URL, REFRESH_SECONDS } from './config.js?v=63';
 import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=64';
 import { origemDaResposta, indicadorDados } from './status-dados.js';
 import {cadastroQueue, lockCadastro, unlockCadastro} from "./cadastro-fila.js";
+import { iniciarSomaShield } from './somashield-ui.js?v=2';
 const sessionKey='dashhughes-session', perfilKey='dashsoma-perfil';
 let fonteDados={modo:'conectando'};
 const podeEditar=()=>sessionStorage.getItem(perfilKey)==='master'&&!['backup','sem-data','sem-conexao'].includes(fonteDados.modo);
@@ -1123,7 +1124,30 @@ if(!login){
   };
   document.querySelector('#fechar-dialog').onclick=()=>document.querySelector('#loja-dialog').close();
   setInterval(atualizarIndicadores,1000);
-  refresh();
+  if(trackingPage==='somashield'){
+   document.querySelector('h1').textContent='SomaShield';
+   document.querySelector('#subtitulo').textContent='';
+   document.querySelector('.nav .active')?.classList.remove('active');
+   const aba=document.querySelector('.nav a[href*="tela=somashield"]');
+   aba?.classList.add('active');
+   aba?.setAttribute('aria-current','page');
+   iniciarSomaShield(document.querySelector('#conteudo'),{
+    api:async(path,body)=>{
+     const headers=authOptions().headers;
+     const options={headers,credentials:'omit',redirect:'error',observarFonte:valor=>{
+      fonteDados=valor;
+      updated=Date.now();
+     }};
+     if(body!==undefined){
+      headers['Content-Type']='application/json';
+      options.method='POST';
+      options.body=JSON.stringify(body);
+     }
+     return api(path,options);
+    },
+    podeEditar,modal,intervalo:REFRESH_SECONDS*1000,
+   });
+  }else refresh();
  }
 }
 
