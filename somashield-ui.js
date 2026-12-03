@@ -1,4 +1,5 @@
 const rota='/api/somashield';
+const fila=rota+'/enrollment';
 const naoInformado='Não informado';
 const tipos={ethernet:'Ethernet',wifi:'Wi-Fi',nao_informado:'Tipo não informado'};
 const politicas={nao_definido:'Não definido',sim:'Sim',nao:'Não'};
@@ -8,17 +9,42 @@ const statusWifi={
  nao:'Wi-Fi não autorizado pela política cadastrada',
 };
 const LIMITE_ATUALIZACAO=15*60000;
+const CABECALHOS_EVENTOS=['Data','Nível','Categoria','Código','Resumo','Referência','Alvo'];
+const camposEvento=evento=>[
+ dataHora.format(new Date(evento.data)),evento.nivel,evento.categoria,evento.codigo,evento.resumo,evento.referencia,evento.alvo,
+];
 
-export function linhasSomaShield(computadores,{filtro,termo,agora,disponivel}) {
+export function textoRelatorioAtividade(relatorio) {
+ const {nomeComputador,versao,status,verificadoEm,logAtividade}=relatorio;
+ const linhas=[
+  'Resumo limitado de atividade do SomaShield',
+  'Computador: '+nomeComputador,
+  'Versão: '+versao,
+  'Status: '+status,
+  'Verificação (UTC): '+verificadoEm,
+  'Relatório gerado (UTC): '+logAtividade.geradoEm,
+  'Relatório truncado: '+(logAtividade.truncado?'Sim':'Não'),
+ ];
+ if (!logAtividade.eventos.length) linhas.push('','Nenhum evento neste relatório.');
+ for (const evento of logAtividade.eventos) {
+  const valores=[evento.data,evento.nivel,evento.categoria,evento.codigo,evento.resumo,evento.referencia,evento.alvo];
+  linhas.push('',...CABECALHOS_EVENTOS.map((rotulo,i)=>rotulo+': '+(valores[i]||'—')));
+ }
+ return linhas.join('\n')+'\n';
+}
+
+export function linhasSomaShield(computadores,{filtro,termo,agora}) {
  return computadores.flatMap(pc=>{
   const ambas=pc.conexoes.some(item=>item.tipo==='ethernet')&&pc.conexoes.some(item=>item.tipo==='wifi');
   if (filtro==='ambas'&&!ambas) return [];
   const conexoes=pc.conexoes.length?pc.conexoes:[{tipo:null,ip:null}];
-  const desatualizado=!disponivel||agora-pc.ultimaComunicacao>=LIMITE_ATUALIZACAO;
+  const aguardando=pc.ultimaComunicacao===null;
+  const desatualizado=!aguardando&&agora-pc.ultimaComunicacao>=LIMITE_ATUALIZACAO;
+  const desinstalada=pc.desinstaladaEm!=null;
   return conexoes.filter(item=>!filtro||filtro==='ambas'||item.tipo===filtro).flatMap(item=>{
    const campos=[pc.nomeLoja??naoInformado,pc.marca??naoInformado,item.ip??'—',pc.nomeComputador,tipos[item.tipo]??'—'];
    if (!campos.some(valor=>valor.toLocaleLowerCase('pt-BR').includes(termo))) return [];
-   return [{pc,campos,desatualizado,semConexao:item.tipo===null,
+   return [{pc,campos,desatualizado,aguardando,desinstalada,semConexao:item.tipo===null&&!aguardando&&!desinstalada,
     wifi:item.tipo==='wifi'?statusWifi[pc.wifiAutorizado]:null}];
   });
  });
@@ -56,7 +82,11 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
  busca.setAttribute('aria-label','Buscar por loja, marca, IP, computador ou tipo de conexão');
  const atualizar=botao('Atualizar',()=>carregar());
  const administrar=botao('Gerenciar credenciais',()=>abrirCredenciais());
- administrar.hidden=true;
+ const solicitacoes=botao('Solicitações de instalação',()=>abrirPendencias());
+ const log=botao('Log',()=>abrirLog());
+ const semComunicacao=botao('Log Máquinas sem comunicação',()=>abrirSemComunicacao());
+ const acoesMaster=[administrar,solicitacoes,log,semComunicacao];
+ for (const acao of acoesMaster) acao.hidden=true;
  const ferramentas=elemento('div',undefined,'table-toolbar');
  const campoBusca=elemento('div',undefined,'search');
  campoBusca.append(busca);
@@ -68,12 +98,12 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   opcao.value=valor;
   filtro.append(opcao);
  }
- ferramentas.append(campoBusca,filtro,atualizar,administrar);
+ ferramentas.append(campoBusca,filtro,atualizar,...acoesMaster);
  const estado=mensagem();
  const moldura=elemento('div',undefined,'table-scroll');
  const tabela=elemento('table');
  const cabecalho=tabela.createTHead().insertRow();
- for (const titulo of ['Nome da loja','Marca','IP','Nome do computador','Tipo de conexão']) {
+ for (const titulo of ['Nome da loja','Marca','IP','Nome do computador','Tipo de conexão','Status','Versão','Log de Atividade']) {
   const th=elemento('th',titulo);
   th.scope='col';
   cabecalho.append(th);
@@ -82,30 +112,45 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
  moldura.append(tabela);
  quadro.append(ferramentas,estado,moldura);
  conteudo.replaceChildren(quadro);
- let computadores=null, consulta, disponivel=false;
- let consultadoEm=0, inicioLocal=0;
+ let computadores=null, consulta, disponivel=false, primeiraConsulta=true;
+ let consultadoEm=0, inicioLocal=0, temporizadorSinalizacao;
 
  function mostrar() {
+  clearTimeout(temporizadorSinalizacao);
   corpo.replaceChildren();
-  administrar.hidden=!disponivel||!podeEditar();
+  for (const acao of acoesMaster) acao.hidden=!disponivel||!podeEditar();
   if (!computadores) return;
   const termo=busca.value.trim().toLocaleLowerCase('pt-BR');
-  const encontrados=linhasSomaShield(computadores,{
-   filtro:filtro.value,termo,agora:consultadoEm+performance.now()-inicioLocal,disponivel,
-  });
-  for (const {pc,campos,desatualizado,semConexao,wifi} of encontrados) {
+  const agora=consultadoEm+performance.now()-inicioLocal;
+  const encontrados=linhasSomaShield(computadores,{filtro:filtro.value,termo,agora});
+  let proxima=Infinity;
+  for (const {pc,aguardando,desatualizado} of encontrados) {
+   if (!aguardando&&!desatualizado) proxima=Math.min(proxima,pc.ultimaComunicacao+LIMITE_ATUALIZACAO-agora);
+  }
+  if (Number.isFinite(proxima)) temporizadorSinalizacao=setTimeout(mostrar,Math.max(1,Math.ceil(proxima)));
+  for (const {pc,campos,desatualizado,aguardando,desinstalada,semConexao,wifi} of encontrados) {
    const linha=corpo.insertRow();
    for (const valor of campos) linha.insertCell().textContent=valor;
    const computador=linha.cells[3];
-   computador.append(elemento('p','Última comunicação: '+dataHora.format(pc.ultimaComunicacao),'subtext'));
-   if (desatualizado) computador.append(elemento('strong','Dados desatualizados','subtext'));
+   if (desinstalada) computador.append(elemento('strong','Desinstalada','subtext'));
+   if (!aguardando) computador.append(elemento('p','Última comunicação: '+dataHora.format(pc.ultimaComunicacao),'subtext'));
+   else if (!desinstalada) computador.append(elemento('p','Aguardando primeira leitura','subtext'));
+   if (desatualizado) computador.append(elemento('strong','Atualização desatualizada','subtext'));
    if (disponivel&&podeEditar()) computador.append(botao('Editar computador',()=>editar(pc)));
    if (wifi) linha.cells[4].append(elemento('p',wifi,'subtext'));
    if (semConexao) linha.cells[4].append(elemento('p','Nenhuma conexão Ethernet/Wi-Fi IPv4 informada nesta leitura','subtext'));
+   const {status,versao}=pc;
+   const statusCelula=linha.insertCell();
+   statusCelula.append(elemento('strong',status??'Não informado',
+    status==='Normal'?'somashield-normal':status==='Atenção'?'somashield-atencao':undefined));
+   linha.insertCell().textContent=versao??'Não informada';
+   const atividade=linha.insertCell();
+   if (versao) atividade.append(botao('Ver log',()=>abrirAtividade(pc)));
+   else atividade.textContent='—';
   }
   if (!encontrados.length) {
    const celula=corpo.insertRow().insertCell();
-   celula.colSpan=5;
+   celula.colSpan=8;
    celula.textContent=computadores.length?'Nenhum computador encontrado para a busca':'Nenhum computador registrado';
   }
  }
@@ -124,6 +169,10 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    inicioLocal=performance.now();
    disponivel=true;
    estado.textContent='';
+   if (primeiraConsulta&&podeEditar()) {
+    primeiraConsulta=false;
+    void abrirPendencias(true);
+   }
   } catch {
    disponivel=false;
    estado.textContent='Não foi possível consultar o SomaShield.';
@@ -197,7 +246,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
     const linha=elemento('li',item.nomeComputador
      ? item.nomeComputador+' · '+item.id : 'Aguardando primeiro registro · '+item.id);
     linha.append(elemento('p',item.ativa?'Credencial ativa':'Credencial revogada','subtext'));
-    linha.append(botao('Substituir credencial',()=>executar('substituir',item.id)));
+    if (!item.desinstaladaEm) linha.append(botao('Substituir credencial',()=>executar('substituir',item.id)));
     if (item.ativa) linha.append(botao('Revogar credencial',()=>executar('revogar',item.id)));
     lista.append(linha);
    }
@@ -233,6 +282,220 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
 
   try { await atualizarLista(); }
   catch (erro) { feedback.textContent=erro.message; }
+ }
+
+ async function abrirAtividade(pc) {
+  const painel=modal('Log de Atividade');
+  const bloco=elemento('div');
+  const feedback=mensagem();
+  painel.append(bloco,feedback);
+  feedback.textContent='Carregando relatório…';
+  try {
+   const relatorio=await api(rota+'/atividade?instalacaoId='+encodeURIComponent(pc.id));
+   if (!painel.contains(bloco)||!painel.closest('dialog').open) return;
+   const {nomeComputador,versao,status,verificadoEm,logAtividade}=relatorio;
+   bloco.append(elemento('h3',nomeComputador),
+    elemento('p','Versão '+versao+' · '+status),
+    elemento('p','Última verificação: '+dataHora.format(new Date(verificadoEm))),
+    elemento('p','Relatório gerado em '+dataHora.format(new Date(logAtividade.geradoEm))),
+    elemento('p','Resumo limitado de atividade do SomaShield.','subtext'));
+   if (logAtividade.truncado) bloco.append(elemento('strong','Relatório truncado. Alguns eventos ficaram fora do resumo.'));
+   const texto=textoRelatorioAtividade(relatorio);
+   bloco.append(botao('Copiar relatório',async()=>{
+    try {
+     await navigator.clipboard.writeText(texto);
+     feedback.textContent='Relatório copiado.';
+    } catch {
+     const manual=elemento('textarea');
+     manual.value=texto;
+     manual.readOnly=true;
+     manual.setAttribute('aria-label','Relatório para cópia manual');
+     feedback.replaceChildren('Selecione e copie o relatório.',manual);
+     manual.select();
+    }
+   }),botao('Baixar TXT',()=>{
+    const url=URL.createObjectURL(new Blob([texto],{type:'text/plain;charset=utf-8'}));
+    const link=elemento('a');
+    link.href=url;
+    link.download='somashield-atividade.txt';
+    bloco.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+   }));
+   const moldura=elemento('div',undefined,'table-scroll');
+   const tabela=elemento('table');
+   const cabecalho=tabela.createTHead().insertRow();
+   for (const nome of CABECALHOS_EVENTOS) {
+    const th=elemento('th',nome);
+    th.scope='col';
+    cabecalho.append(th);
+   }
+   const corpo=tabela.createTBody();
+   for (const evento of logAtividade.eventos) {
+    const linha=corpo.insertRow();
+    for (const valor of camposEvento(evento)) linha.insertCell().textContent=valor||'—';
+   }
+   if (!logAtividade.eventos.length) {
+    const vazio=corpo.insertRow().insertCell();
+    vazio.colSpan=CABECALHOS_EVENTOS.length;
+    vazio.textContent='Nenhum evento neste relatório.';
+   }
+   moldura.append(tabela);
+   bloco.append(moldura);
+   feedback.textContent='';
+  } catch (erro) {
+   feedback.textContent=erro.message;
+  }
+ }
+
+ async function abrirPendencias(automatica=false) {
+  let dados;
+  try { dados=await api(fila); }
+  catch {
+   if (!automatica) estado.textContent='Não foi possível consultar as solicitações.';
+   return;
+  }
+  if (automatica&&(!dados.solicitacoes.length||document.querySelector('dialog[open]'))) return;
+  const painel=modal('Solicitações de instalação');
+  const bloco=elemento('div');
+  painel.append(bloco);
+  const caixa=painel.closest('dialog');
+  let pendentes=dados.solicitacoes, indice=0, atualizando=false, falhou=false;
+  const aberta=()=>caixa.open&&painel.contains(bloco);
+
+  function renderizar() {
+   if (!aberta()) return;
+   bloco.replaceChildren();
+   const item=pendentes[indice];
+   if (!item) {
+    bloco.append(elemento('p','Nenhuma solicitação pendente.'));
+    return;
+   }
+   const descricao=elemento('p','Confira o nome declarado pelo instalador e o contexto da instalação antes de copiar o código.');
+   const codigo=elemento('input');
+   codigo.readOnly=true;
+   codigo.value=item.codigoValidacao;
+   codigo.setAttribute('aria-label','Código de validação');
+   const feedback=mensagem();
+   const copiar=botao('Copiar',async()=>{
+    try {
+     await navigator.clipboard.writeText(codigo.value);
+     feedback.textContent='Código copiado.';
+    } catch {
+     codigo.select();
+     feedback.textContent='Selecione e copie o código.';
+    }
+   });
+   const recusar=botao('Recusar',async()=>{
+    recusar.disabled=true;
+    try {
+     await api(fila+'/recusar',{solicitacaoId:item.solicitacaoId});
+     await atualizar();
+    } catch (erro) {
+     feedback.textContent=erro.message;
+     recusar.disabled=false;
+    }
+   });
+   bloco.append(descricao,elemento('h3',item.nomeComputador),
+    elemento('p','Solicitada em '+dataHora.format(new Date(item.solicitadaEm))),
+    elemento('p','Válida até '+dataHora.format(new Date(item.expiraEm))),
+    codigo,copiar,recusar,feedback);
+   if (pendentes.length>1) {
+    const anterior=botao('Anterior',()=>{indice--;renderizar();});
+    const proxima=botao('Próxima',()=>{indice++;renderizar();});
+    anterior.disabled=indice===0;
+    proxima.disabled=indice===pendentes.length-1;
+    bloco.append(anterior,elemento('span',' '+(indice+1)+' de '+pendentes.length+' '),proxima);
+   }
+  }
+
+  async function atualizar() {
+   if (atualizando||!aberta()) return;
+   atualizando=true;
+   try {
+    const atual=pendentes[indice]?.solicitacaoId;
+    const {solicitacoes:novas}=await api(fila);
+    if (!aberta()) return;
+    if (!falhou&&JSON.stringify(novas)===JSON.stringify(pendentes)) return;
+    falhou=false;
+    const novoIndice=novas.findIndex(item=>item.solicitacaoId===atual);
+    if (novas.length<pendentes.length) void carregar();
+    pendentes=novas;
+    indice=novoIndice>=0?novoIndice:Math.max(0,Math.min(indice,pendentes.length-1));
+    renderizar();
+   } catch {
+    falhou=true;
+    if (aberta()) bloco.replaceChildren(elemento('p','Não foi possível atualizar as solicitações.'));
+   } finally { atualizando=false; }
+  }
+  renderizar();
+  const timer=setInterval(()=>{
+   if (aberta()) void atualizar();
+   else clearInterval(timer);
+  },10000);
+  caixa.addEventListener('close',()=>{
+   clearInterval(timer);
+   bloco.replaceChildren();
+   pendentes=[];
+  },{once:true});
+ }
+
+ async function abrirLog() {
+  const painel=modal('Log de instalações');
+  const lista=elemento('ul'), feedback=mensagem();
+  const carregarMais=botao('Ver registros anteriores',()=>pagina());
+  carregarMais.hidden=true;
+  painel.append(lista,feedback,carregarMais);
+  const rotulos={instalada:'Instalada',desinstalada:'Desinstalada',existente:'Instalação anterior ao log · última leitura registrada'};
+  let antes=null;
+  async function pagina() {
+   carregarMais.disabled=true;
+   try {
+    const dados=await api(fila+'/log'+(antes?'?antes='+antes:''));
+    for (const item of dados.eventos) {
+     lista.append(elemento('li',item.nomeComputador+' · '+rotulos[item.acao]+' · '+dataHora.format(item.instante)));
+    }
+    feedback.textContent=lista.childElementCount?'':'Nenhum registro de instalação ou desinstalação.';
+    antes=dados.antes;
+    carregarMais.hidden=antes===null;
+   } catch { feedback.textContent='Não foi possível consultar o log.'; }
+   finally { carregarMais.disabled=false; }
+  }
+  await pagina();
+ }
+
+ async function abrirSemComunicacao() {
+  const painel=modal('Máquinas sem comunicação');
+  const lista=elemento('ul'), feedback=mensagem();
+  painel.append(elemento('p','Máquinas que passaram mais de três dias sem comunicação. Use Excluir máquina para remover o registro desta lista.'),lista,feedback);
+  async function atualizar() {
+   try {
+    const {maquinas}=await api(fila+'/sem-comunicacao');
+    lista.replaceChildren();
+    for (const item of maquinas) {
+     const linha=elemento('li',item.nomeComputador+' · '+(item.nomeLoja??naoInformado)+' · '+(item.marca??naoInformado));
+     const detalhe=item.ultimaComunicacao===null?'Nenhuma leitura recebida':'Última comunicação: '+dataHora.format(item.ultimaComunicacao);
+     linha.append(elemento('p',detalhe+' · Incluída na lista em '+dataHora.format(item.detectadaEm)+
+      (item.desinstaladaEm!==null?' · Desinstalada':''),'subtext'));
+     const excluir=botao('Excluir máquina',async()=>{
+      if (!window.confirm('Remover esta máquina da lista de máquinas sem comunicação?')) return;
+      excluir.disabled=true;
+      try {
+       await api(fila+'/sem-comunicacao/excluir',{instalacaoId:item.instalacaoId});
+       await atualizar();
+      } catch (erro) {
+       feedback.textContent=erro.message;
+       excluir.disabled=false;
+      }
+     });
+     linha.append(excluir);
+     lista.append(linha);
+    }
+    feedback.textContent=maquinas.length?'':'Nenhuma máquina nesta lista.';
+   } catch { feedback.textContent='Não foi possível consultar as máquinas sem comunicação.'; }
+  }
+  await atualizar();
  }
 
  busca.oninput=mostrar;
