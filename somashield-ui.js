@@ -145,7 +145,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
     status==='Normal'?'somashield-normal':status==='Atenção'?'somashield-atencao':undefined));
    linha.insertCell().textContent=versao??'Não informada';
    const atividade=linha.insertCell();
-   if (versao) atividade.append(botao('Ver log',()=>abrirAtividade(pc)));
+   if (versao&&disponivel&&podeEditar()) atividade.append(botao('Ver log',()=>abrirAtividade(pc)));
    else atividade.textContent='—';
   }
   if (!encontrados.length) {
@@ -160,10 +160,22 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   return consulta;
  }
 
+ async function coletarPaginas(caminho,chave) {
+  const itens=[];
+  let dados, cursor;
+  do {
+   dados=await api(caminho+(cursor?'?depois='+encodeURIComponent(cursor):''));
+   itens.push(...dados[chave]);
+   cursor=dados.depois;
+  } while (cursor);
+  itens.sort((a,b)=>(a.nomeComputador??'').localeCompare(b.nomeComputador??'','pt-BR'));
+  return {...dados,[chave]:itens};
+ }
+
  async function consultar() {
   atualizar.disabled=true;
   try {
-   const dados=await api(rota);
+   const dados=await coletarPaginas(rota,'computadores');
    computadores=dados.computadores;
    consultadoEm=dados.consultadoEm;
    inicioLocal=performance.now();
@@ -240,7 +252,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   secao.append(lista);
 
   async function atualizarLista() {
-   const {instalacoes}=await api(caminho);
+   const {instalacoes}=await coletarPaginas(caminho,'instalacoes');
    lista.replaceChildren();
    for (const item of instalacoes) {
     const linha=elemento('li',item.nomeComputador
@@ -375,7 +387,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    const descricao=elemento('p','Confira o nome declarado pelo instalador e o contexto da instalação antes de copiar o código.');
    const codigo=elemento('input');
    codigo.readOnly=true;
-   codigo.value=item.codigoValidacao;
+   codigo.hidden=true;
    codigo.setAttribute('aria-label','Código de validação');
    const feedback=mensagem();
    const copiar=botao('Copiar',async()=>{
@@ -385,6 +397,21 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
     } catch {
      codigo.select();
      feedback.textContent='Selecione e copie o código.';
+    }
+   });
+   copiar.hidden=true;
+   const revelar=botao('Mostrar código',async()=>{
+    revelar.disabled=true;
+    try {
+     const dados=await api(fila+'/revelar',{solicitacaoId:item.solicitacaoId});
+     if (!aberta()||!bloco.contains(revelar)) return;
+     codigo.value=dados.codigoValidacao;
+     codigo.hidden=false;
+     copiar.hidden=false;
+     revelar.remove();
+    } catch (erro) {
+     feedback.textContent=erro.message;
+     revelar.disabled=false;
     }
    });
    const recusar=botao('Recusar',async()=>{
@@ -400,7 +427,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    bloco.append(descricao,elemento('h3',item.nomeComputador),
     elemento('p','Solicitada em '+dataHora.format(new Date(item.solicitadaEm))),
     elemento('p','Válida até '+dataHora.format(new Date(item.expiraEm))),
-    codigo,copiar,recusar,feedback);
+    revelar,codigo,copiar,recusar,feedback);
    if (pendentes.length>1) {
     const anterior=botao('Anterior',()=>{indice--;renderizar();});
     const proxima=botao('Próxima',()=>{indice++;renderizar();});
@@ -471,7 +498,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   painel.append(elemento('p','Máquinas que passaram mais de três dias sem comunicação. Use Excluir máquina para remover o registro desta lista.'),lista,feedback);
   async function atualizar() {
    try {
-    const {maquinas}=await api(fila+'/sem-comunicacao');
+    const {maquinas}=await coletarPaginas(fila+'/sem-comunicacao','maquinas');
     lista.replaceChildren();
     for (const item of maquinas) {
      const linha=elemento('li',item.nomeComputador+' · '+(item.nomeLoja??naoInformado)+' · '+(item.marca??naoInformado));
