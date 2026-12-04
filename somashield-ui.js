@@ -40,11 +40,10 @@ export function linhasSomaShield(computadores,{filtro,termo,agora}) {
   const conexoes=pc.conexoes.length?pc.conexoes:[{tipo:null,ip:null}];
   const aguardando=pc.ultimaComunicacao===null;
   const desatualizado=!aguardando&&agora-pc.ultimaComunicacao>=LIMITE_ATUALIZACAO;
-  const desinstalada=pc.desinstaladaEm!=null;
   return conexoes.filter(item=>!filtro||filtro==='ambas'||item.tipo===filtro).flatMap(item=>{
    const campos=[pc.nomeLoja??naoInformado,pc.marca??naoInformado,item.ip??'—',pc.nomeComputador,tipos[item.tipo]??'—'];
    if (!campos.some(valor=>valor.toLocaleLowerCase('pt-BR').includes(termo))) return [];
-   return [{pc,campos,desatualizado,aguardando,desinstalada,semConexao:item.tipo===null&&!aguardando&&!desinstalada,
+   return [{pc,campos,desatualizado,aguardando,semConexao:item.tipo===null&&!aguardando,
     wifi:item.tipo==='wifi'?statusWifi[pc.wifiAutorizado]:null}];
   });
  });
@@ -159,13 +158,12 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    if (!aguardando&&!desatualizado) proxima=Math.min(proxima,pc.ultimaComunicacao+LIMITE_ATUALIZACAO-agora);
   }
   if (Number.isFinite(proxima)) temporizadorSinalizacao=setTimeout(mostrar,Math.max(1,Math.ceil(proxima)));
-  for (const {pc,campos,desatualizado,aguardando,desinstalada,semConexao,wifi} of encontrados) {
+  for (const {pc,campos,desatualizado,aguardando,semConexao,wifi} of encontrados) {
    const linha=corpo.insertRow();
    for (const valor of campos) linha.insertCell().textContent=valor;
    const computador=linha.cells[3];
-   if (desinstalada) computador.append(elemento('strong','Desinstalada','subtext'));
    if (!aguardando) computador.append(elemento('p','Última comunicação: '+dataHora.format(pc.ultimaComunicacao),'subtext'));
-   else if (!desinstalada) computador.append(elemento('p','Aguardando primeira leitura','subtext'));
+   else computador.append(elemento('p','Aguardando primeira leitura','subtext'));
    if (desatualizado) computador.append(elemento('strong','Atualização desatualizada','subtext'));
    if (disponivel&&podeEditar()) computador.append(botao('Editar computador',()=>editar(pc)));
    if (wifi) linha.cells[4].append(elemento('p',wifi,'subtext'));
@@ -207,7 +205,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   atualizar.disabled=true;
   try {
    const dados=await coletarPaginas(rota,'computadores');
-   computadores=dados.computadores;
+   computadores=dados.computadores.filter(pc=>pc.desinstaladaEm===null);
    consultadoEm=dados.consultadoEm;
    inicioLocal=performance.now();
    disponivel=true;
