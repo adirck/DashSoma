@@ -45,7 +45,7 @@ export function linhasSomaShield(computadores,{filtro,termo,agora}) {
   return conexoes.filter(item=>!filtro||filtro==='ambas'||item.tipo===filtro).flatMap(item=>{
    const campos=[pc.nomeLoja??naoInformado,pc.marca??naoInformado,item.ip??'—',pc.nomeComputador,pc.computador??naoInformado,tipos[item.tipo]??'—'];
    if (!campos.some(valor=>valor.toLocaleLowerCase('pt-BR').includes(termo))) return [];
-   return [{pc,campos,desatualizado,aguardando,semConexao:item.tipo===null&&!aguardando,
+   return [{pc,campos,tipo:item.tipo,desatualizado,aguardando,semConexao:item.tipo===null&&!aguardando,
     wifi:item.tipo==='wifi'?statusWifi[pc.wifiAutorizado]:null}];
   });
  });
@@ -160,7 +160,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    if (!aguardando&&!desatualizado) proxima=Math.min(proxima,pc.ultimaComunicacao+LIMITE_ATUALIZACAO-agora);
   }
   if (Number.isFinite(proxima)) temporizadorSinalizacao=setTimeout(mostrar,Math.max(1,Math.ceil(proxima)));
-  for (const {pc,campos,desatualizado,aguardando,semConexao,wifi} of encontrados) {
+  for (const {pc,campos,tipo,desatualizado,aguardando,semConexao,wifi} of encontrados) {
    const linha=corpo.insertRow();
    for (const valor of campos) linha.insertCell().textContent=valor;
    const computador=linha.cells[3];
@@ -176,13 +176,28 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
     status==='Normal'?'somashield-normal':status==='Atenção'?'somashield-atencao':undefined));
    linha.insertCell().textContent=versao??'Não informada';
    const atividade=linha.insertCell();
-   if (versao&&disponivel&&podeEditar()) atividade.append(botao('Ver log',()=>abrirAtividade(pc)));
+   const acoes=elemento('div',undefined,'somashield-machine-actions');
+   if (versao&&disponivel&&podeEditar()) acoes.append(botao('Ver log',()=>abrirAtividade(pc)));
+   const ambas=pc.conexoes?.some(item=>item.tipo==='ethernet')&&pc.conexoes?.some(item=>item.tipo==='wifi');
+   if (ambas&&tipo==='wifi'&&disponivel&&podeEditar()) acoes.append(botao('Excluir máquina',()=>ocultarMaquina(pc)));
+   if (acoes.childElementCount) atividade.append(acoes);
    else atividade.textContent='—';
   }
   if (!encontrados.length) {
    const celula=corpo.insertRow().insertCell();
    celula.colSpan=9;
    celula.textContent=computadores.length?'Nenhum computador encontrado para a busca':'Nenhum computador registrado';
+  }
+ }
+
+ async function ocultarMaquina(pc) {
+  if (!window.confirm('Remover '+pc.nomeComputador+' da tabela? O cadastro, a credencial e o histórico serão preservados. Se um relatório válido voltar a informar Wi-Fi, a máquina reaparecerá.')) return;
+  try {
+   await api(rota+'/excluir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:pc.id})});
+   computadores=computadores.filter(item=>item.id!==pc.id);
+   mostrar();
+  } catch (erro) {
+   estado.textContent=erro.message;
   }
  }
 
@@ -560,7 +575,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   const carregarMais=botao('Ver registros anteriores',()=>pagina());
   carregarMais.hidden=true;
   painel.append(lista,feedback,carregarMais);
-  const rotulos={instalada:'Instalada',desinstalada:'Desinstalada',existente:'Instalação anterior ao log · última leitura registrada'};
+  const rotulos={instalada:'Instalada',desinstalada:'Desinstalada',existente:'Instalação anterior ao log · última leitura registrada',ocultar_lista_wifi:'Removida da tabela pelo Master',reaparecer_wifi:'Reapareceu · Wi-Fi informado'};
   let antes=null;
   async function pagina() {
    carregarMais.disabled=true;

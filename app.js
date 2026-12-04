@@ -2,7 +2,7 @@ import { API_URL, REFRESH_SECONDS } from './config.js?v=63';
 import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=64';
 import { origemDaResposta, indicadorDados } from './status-dados.js';
 import {cadastroQueue, lockCadastro, unlockCadastro} from "./cadastro-fila.js";
-import { iniciarSomaShield } from './somashield-ui.js?v=9';
+import { iniciarSomaShield } from './somashield-ui.js?v=10';
 const sessionKey='dashhughes-session', perfilKey='dashsoma-perfil';
 let fonteDados={modo:'conectando'};
 const podeEditar=()=>sessionStorage.getItem(perfilKey)==='master'&&!['backup','sem-data','sem-conexao'].includes(fonteDados.modo);

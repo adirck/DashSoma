@@ -109,3 +109,5 @@ header .brand{flex-shrink:0}
 .somashield-normal{color:#55d895}.somashield-atencao{color:#ff747f}
 
 .somashield-eventos{min-width:0}.somashield-rolagem{position:sticky;top:0;z-index:1;display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:4px 0;background:var(--panel);accent-color:var(--accent,#60a5fa);cursor:ew-resize}
+
+.somashield-machine-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.somashield-machine-actions button{white-space:nowrap}
