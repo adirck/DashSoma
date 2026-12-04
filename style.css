@@ -39,7 +39,10 @@ header .brand{flex-shrink:0}
 .hughes-message{display:block;width:100%;resize:vertical;min-height:260px;max-height:55vh;background:#0b141d;color:var(--text);border:1px solid #314459;border-radius:7px;padding:13px;font:12px/1.6 Inter,Arial,sans-serif}
 .message-label{display:block;font-size:12px;color:var(--muted);margin:16px 0 7px}
 .message-footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:13px}
-#loja-dialog{max-height:90vh;overflow:auto}
+#loja-dialog{max-height:90vh;overflow-y:scroll;scrollbar-gutter:stable;scrollbar-color:#42576a #0b141d}
+#loja-dialog::-webkit-scrollbar{width:12px}
+#loja-dialog::-webkit-scrollbar-track{background:#0b141d}
+#loja-dialog::-webkit-scrollbar-thumb{background:#42576a;border:3px solid #0b141d;border-radius:8px}
 
 /* Distribuição de ocorrências por marca dentro dos cartões de prioridade. */
 .stat-card{min-width:0}
