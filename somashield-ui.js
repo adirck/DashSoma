@@ -74,6 +74,37 @@ function mensagem() {
  return el;
 }
 
+function montarRolagemAtividade(bloco,moldura,tabela,dialog) {
+ const regiao=elemento('div',undefined,'somashield-eventos');
+ const barra=elemento('input',undefined,'somashield-rolagem');
+ barra.type='range';
+ barra.min='0';
+ barra.value='0';
+ barra.step='1';
+ barra.hidden=true;
+ barra.setAttribute('aria-label','Rolagem horizontal da tabela de atividade');
+
+ function sincronizar() {
+  const limite=Math.max(0,moldura.scrollWidth-moldura.clientWidth);
+  barra.max=String(limite);
+  barra.value=String(moldura.scrollLeft);
+  barra.hidden=limite===0;
+ }
+
+ barra.addEventListener('input',()=>{moldura.scrollLeft=Number(barra.value);});
+ moldura.addEventListener('scroll',sincronizar,{passive:true});
+ const dimensoes=new ResizeObserver(()=>{
+  if (regiao.isConnected) sincronizar();
+  else dimensoes.disconnect();
+ });
+ dimensoes.observe(moldura);
+ dimensoes.observe(tabela);
+ dialog.addEventListener('close',()=>dimensoes.disconnect(),{once:true});
+ regiao.append(barra,moldura);
+ bloco.append(regiao);
+ sincronizar();
+}
+
 export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
  const quadro=elemento('section',undefined,'surface stores-panel');
  const busca=elemento('input');
@@ -354,7 +385,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
     vazio.textContent='Nenhum evento neste relatório.';
    }
    moldura.append(tabela);
-   bloco.append(moldura);
+   montarRolagemAtividade(bloco,moldura,tabela,painel.closest('dialog'));
    feedback.textContent='';
   } catch (erro) {
    feedback.textContent=erro.message;

@@ -104,3 +104,5 @@ header .brand{flex-shrink:0}
 .impressoras-modelos-exportacao{display:grid;gap:7px;margin:8px 0;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 12px}.impressoras-modelos-exportacao label{display:flex;align-items:center;gap:8px}.impressoras-modelos-exportacao input[type=checkbox]{width:auto;margin:0}
 
 .somashield-normal{color:#55d895}.somashield-atencao{color:#ff747f}
+
+.somashield-eventos{min-width:0}.somashield-rolagem{position:sticky;top:0;z-index:1;display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:4px 0;background:var(--panel);accent-color:var(--accent,#60a5fa);cursor:ew-resize}
