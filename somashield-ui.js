@@ -178,8 +178,9 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    const atividade=linha.insertCell();
    const acoes=elemento('div',undefined,'somashield-machine-actions');
    if (versao&&disponivel&&podeEditar()) acoes.append(botao('Ver log',()=>abrirAtividade(pc)));
-   const ambas=pc.conexoes?.some(item=>item.tipo==='ethernet')&&pc.conexoes?.some(item=>item.tipo==='wifi');
-   if (ambas&&tipo==='wifi'&&disponivel&&podeEditar()) acoes.append(botao('Excluir máquina',()=>ocultarMaquina(pc)));
+   const wifiAtivo=pc.conexoes?.some(item=>item.tipo==='wifi');
+   const linhaAcao=tipo==='wifi'||!wifiAtivo;
+   if (pc.ocultarElegivel&&linhaAcao&&disponivel&&podeEditar()) acoes.append(botao('Excluir máquina',()=>ocultarMaquina(pc)));
    if (acoes.childElementCount) atividade.append(acoes);
    else atividade.textContent='—';
   }
