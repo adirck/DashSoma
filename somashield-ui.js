@@ -15,7 +15,7 @@ const camposEvento=evento=>[
 ];
 
 export function textoRelatorioAtividade(relatorio) {
- const {nomeComputador,versao,status,verificadoEm,logAtividade}=relatorio;
+ const {nomeComputador,versao,status,verificadoEm,logAtividade,tarefas}=relatorio;
  const linhas=[
   'Resumo limitado de atividade do SomaShield',
   'Computador: '+nomeComputador,
@@ -334,7 +334,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   try {
    const relatorio=await api(rota+'/atividade?instalacaoId='+encodeURIComponent(pc.id));
    if (!painel.contains(bloco)||!painel.closest('dialog').open) return;
-   const {nomeComputador,versao,status,verificadoEm,logAtividade}=relatorio;
+   const {nomeComputador,versao,status,verificadoEm,logAtividade,tarefas}=relatorio;
    bloco.append(elemento('h3',nomeComputador),
     elemento('p','Versão '+versao+' · '+status),
     elemento('p','Última verificação: '+dataHora.format(new Date(verificadoEm))),
@@ -367,7 +367,8 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    const moldura=elemento('div',undefined,'table-scroll');
    const tabela=elemento('table');
    const cabecalho=tabela.createTHead().insertRow();
-   for (const nome of CABECALHOS_EVENTOS) {
+   const colunas=tarefas?.length?[...CABECALHOS_EVENTOS,'Ação']:CABECALHOS_EVENTOS;
+   for (const nome of colunas) {
     const th=elemento('th',nome);
     th.scope='col';
     cabecalho.append(th);
@@ -376,6 +377,11 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    for (const evento of logAtividade.eventos) {
     const linha=corpo.insertRow();
     for (const valor of camposEvento(evento)) linha.insertCell().textContent=valor||'—';
+    if (tarefas?.length) {
+     const alvo=tarefas.find(t=>evento.codigo==='tarefa-acionavel'&&t.referencia===evento.referencia);
+     const celula=linha.insertCell();
+     if(alvo) montarAcaoTarefa(celula,pc,nomeComputador,alvo);
+    }
    }
    if (!logAtividade.eventos.length) {
     const vazio=corpo.insertRow().insertCell();
@@ -384,10 +390,44 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    }
    moldura.append(tabela);
    montarRolagemAtividade(bloco,moldura,tabela,painel.closest('dialog'));
+   const historico=tarefas?.filter(t=>!t.atual)??[];
+   if(historico.length) {
+    bloco.append(elemento('h3','Detecções anteriores'));
+    for(const tarefa of historico) {
+     const item=elemento('div',undefined,'dialog-case');
+     item.append(elemento('strong',tarefa.nome));
+     montarAcaoTarefa(item,pc,nomeComputador,tarefa);
+     bloco.append(item);
+    }
+   }
    feedback.textContent='';
   } catch (erro) {
    feedback.textContent=erro.message;
   }
+ }
+
+ function montarAcaoTarefa(celula,pc,computador,tarefa) {
+  const estados={registrada:'Registrada',aguardando_aplicacao:'Aguardando aplicação',aplicada:'Aplicada',falhou:'Falhou'};
+  const rotulos={permitir:'Permitir',bloquear:'Bloquear',excluir:'Excluir tarefa'};
+  const feedback=elemento('p',estados[tarefa.estado]??'', 'subtext');
+  if(tarefa.resultado) feedback.append(' · '+tarefa.resultado.replaceAll('_',' '));
+  celula.append(feedback);
+  let tentativa;
+  for(const acao of tarefa.acoes) celula.append(botao(rotulos[acao],async()=>{
+   if(acao==='excluir'&&!window.confirm('Excluir a tarefa '+tarefa.nome+' do computador '+computador+'?')) return;
+   const body={acao,versaoDeteccao:tarefa.versaoDeteccao,...(acao==='excluir'?{confirmacao:{computador,nomeTarefa:tarefa.nome}}:{})};
+   if(tentativa?.acao!==acao) tentativa={acao,chave:crypto.randomUUID()};
+   const botoes=[...celula.querySelectorAll('button')];
+   botoes.forEach(b=>{b.disabled=true;});
+   try {
+    await api(rota+'/task-control/v1/admin/installations/'+encodeURIComponent(pc.id)+
+     '/detections/'+encodeURIComponent(tarefa.deteccaoId)+'/decisions',body,{'Idempotency-Key':tentativa.chave});
+    await abrirAtividade(pc);
+   } catch (erro) {
+    feedback.textContent=erro.message;
+    botoes.forEach(b=>{b.disabled=false;});
+   }
+  }));
  }
 
  async function abrirPendencias(automatica=false) {

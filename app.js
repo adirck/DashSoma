@@ -2,7 +2,7 @@ import { API_URL, REFRESH_SECONDS } from './config.js?v=63';
 import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=64';
 import { origemDaResposta, indicadorDados } from './status-dados.js';
 import {cadastroQueue, lockCadastro, unlockCadastro} from "./cadastro-fila.js";
-import { iniciarSomaShield } from './somashield-ui.js?v=7';
+import { iniciarSomaShield } from './somashield-ui.js?v=8';
 const sessionKey='dashhughes-session', perfilKey='dashsoma-perfil';
 let fonteDados={modo:'conectando'};
 const podeEditar=()=>sessionStorage.getItem(perfilKey)==='master'&&!['backup','sem-data','sem-conexao'].includes(fonteDados.modo);
@@ -58,7 +58,7 @@ async function api(path,options={}){
  if(response.ok)observarFonte?.(origemDaResposta(response.headers));
  if(response.status===401&&!document.querySelector('#login')){out();throw new Error('Sessão encerrada.');}
  const data=await response.json();
- if(!response.ok){const error=new Error(data.error??'Não foi possível atualizar os dados.');error.status=response.status;throw error;}
+ if(!response.ok){const error=new Error(data.error??data.erro??'Não foi possível atualizar os dados.');error.status=response.status;throw error;}
  return data;
 }
 const login=document.querySelector('#login');
@@ -1132,8 +1132,8 @@ if(!login){
    aba?.classList.add('active');
    aba?.setAttribute('aria-current','page');
    iniciarSomaShield(document.querySelector('#conteudo'),{
-    api:async(path,body)=>{
-     const headers=authOptions().headers;
+    api:async(path,body,extras)=>{
+     const headers={...authOptions().headers,...extras};
      const options={headers,credentials:'omit',redirect:'error',observarFonte:valor=>{
       fonteDados=valor;
       updated=Date.now();
