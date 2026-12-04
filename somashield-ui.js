@@ -3,6 +3,8 @@ const fila=rota+'/enrollment';
 const naoInformado='Não informado';
 const tipos={ethernet:'Ethernet',wifi:'Wi-Fi',nao_informado:'Tipo não informado'};
 const politicas={nao_definido:'Não definido',sim:'Sim',nao:'Não'};
+const marcasGrupo=['Farm','Animale','NV','Carol Bassi','Foxton','Maria Filó','Off Premium','Fábula','Cris Barros'];
+const tiposComputador=['Servidor','Caixa01','Caixa02','Caixa03','Estoque','Administrativo','Gerencia'];
 const statusWifi={
  nao_definido:'Wi-Fi pendente de validação',
  sim:'Wi-Fi autorizado',
@@ -41,7 +43,7 @@ export function linhasSomaShield(computadores,{filtro,termo,agora}) {
   const aguardando=pc.ultimaComunicacao===null;
   const desatualizado=!aguardando&&agora-pc.ultimaComunicacao>=LIMITE_ATUALIZACAO;
   return conexoes.filter(item=>!filtro||filtro==='ambas'||item.tipo===filtro).flatMap(item=>{
-   const campos=[pc.nomeLoja??naoInformado,pc.marca??naoInformado,item.ip??'—',pc.nomeComputador,tipos[item.tipo]??'—'];
+   const campos=[pc.nomeLoja??naoInformado,pc.marca??naoInformado,item.ip??'—',pc.nomeComputador,pc.computador??naoInformado,tipos[item.tipo]??'—'];
    if (!campos.some(valor=>valor.toLocaleLowerCase('pt-BR').includes(termo))) return [];
    return [{pc,campos,desatualizado,aguardando,semConexao:item.tipo===null&&!aguardando,
     wifi:item.tipo==='wifi'?statusWifi[pc.wifiAutorizado]:null}];
@@ -133,7 +135,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
  const moldura=elemento('div',undefined,'table-scroll');
  const tabela=elemento('table');
  const cabecalho=tabela.createTHead().insertRow();
- for (const titulo of ['Nome da loja','Marca','IP','Nome do computador','Tipo de conexão','Status','Versão','Log de Atividade']) {
+ for (const titulo of ['Nome da loja','Marca','IP','Nome do computador','Computador','Tipo de conexão','Status','Versão','Log de Atividade']) {
   const th=elemento('th',titulo);
   th.scope='col';
   cabecalho.append(th);
@@ -179,7 +181,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
   }
   if (!encontrados.length) {
    const celula=corpo.insertRow().insertCell();
-   celula.colSpan=8;
+   celula.colSpan=9;
    celula.textContent=computadores.length?'Nenhum computador encontrado para a busca':'Nenhum computador registrado';
   }
  }
@@ -236,7 +238,22 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    form.append(label);
    return input;
   }
-  const loja=campo('Nome da loja',pc.nomeLoja), marca=campo('Marca',pc.marca);
+  const loja=campo('Nome da loja',pc.nomeLoja);
+  function selecao(rotulo,valor,opcoes) {
+   const label=elemento('label',rotulo);
+   const input=elemento('select');
+   for (const [chave,nome] of opcoes) {
+    const opcao=elemento('option',nome);
+    opcao.value=chave;
+    input.append(opcao);
+   }
+   input.value=valor??'';
+   label.append(input);
+   form.append(label);
+   return input;
+  }
+  const marca=selecao('Marca',pc.marca,[['','Não informado'],...marcasGrupo.map(nome=>[nome,nome])]);
+  const computador=selecao('Computador',pc.computador,[['','Não informado'],...tiposComputador.map(nome=>[nome,nome])]);
   const wifiLabel=elemento('label','Wi-Fi autorizado');
   const wifi=elemento('select');
   for (const [valor,nome] of Object.entries(politicas)) {
@@ -256,7 +273,7 @@ export function iniciarSomaShield(conteudo,{api,podeEditar,modal,intervalo}) {
    evento.preventDefault();
    salvar.disabled=true;
    try {
-    await api(rota+'/editar',{id:pc.id,nomeLoja:loja.value,marca:marca.value,wifiAutorizado:wifi.value});
+    await api(rota+'/editar',{id:pc.id,nomeLoja:loja.value,marca:marca.value,computador:computador.value,wifiAutorizado:wifi.value});
     painel.closest('dialog').close();
     if (consulta) await consulta;
     await carregar();
