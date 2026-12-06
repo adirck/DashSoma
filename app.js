@@ -2,7 +2,7 @@ import { API_URL, REFRESH_SECONDS } from './config.js?v=63';
 import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=64';
 import { origemDaResposta, indicadorDados } from './status-dados.js';
 import {cadastroQueue, lockCadastro, unlockCadastro} from "./cadastro-fila.js";
-import { iniciarSomaShield } from './somashield-ui.js?v=12';
+import { iniciarSomaShield } from './somashield-ui.js?v=13';
 const sessionKey='dashhughes-session', perfilKey='dashsoma-perfil';
 let fonteDados={modo:'conectando'};
 const podeEditar=()=>sessionStorage.getItem(perfilKey)==='master'&&!['backup','sem-data','sem-conexao'].includes(fonteDados.modo);
@@ -496,7 +496,9 @@ function distribution(){
  box.append(list,report);return box;
 }
 function cartaoSomaShield(){
- const box=surface('somashield-home-card');
+ const box=node('a',undefined,'surface somashield-home-card');
+ box.href='./?tela=somashield&v=75';
+ box.setAttribute('aria-label','Abrir a aba SomaShield · Saúde das Lojas SomaShield');
  const titulo=node('h2','Saúde das Lojas SomaShield');
  const total=node('div',undefined,'somashield-home-total');
  total.append(node('strong',resumoSomaShield?format.format(resumoSomaShield.computadoresAtivos):'—'),
@@ -505,8 +507,8 @@ function cartaoSomaShield(){
  const area=node('div',undefined,'somashield-home-chart');
  const legend=node('div',undefined,'somashield-home-legend');
  const linhas=[
-  ['Lojas alarmadas',resumoSomaShield?.lojasAlarmadas,'#ff575e'],
-  ['Lojas com status Normal',resumoSomaShield?.lojasNormal,'#36d79a'],
+  ['Computadores em Atenção',resumoSomaShield?.computadoresAlarmados,'#ff575e'],
+  ['Computadores com status Normal',resumoSomaShield?.computadoresNormal,'#36d79a'],
  ];
  if(!resumoSomaShield){
   area.append(node('span','Resumo indisponível','somashield-home-empty'));
@@ -531,7 +533,7 @@ function cartaoSomaShield(){
   legend.append(linha);
  }
  corpo.append(area,legend);
- box.append(titulo,total,corpo,node('p','Lojas com nome cadastrado e status no último relatório; Atenção prevalece quando há estados diferentes na mesma loja. O total considera credenciais ativas no portal.','somashield-home-note'));
+ box.append(titulo,total,corpo,node('p','Status do último relatório aceito. O total e as contagens incluem instalações com credencial ativa no portal; isso não confirma instalação física quando a desinstalação não foi notificada.','somashield-home-note'));
  return box;
 }
 function brandPanel(){
