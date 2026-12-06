@@ -36,7 +36,11 @@ export function textoRelatorioAtividade(relatorio) {
 }
 
 export function linhasSomaShield(computadores,{filtro,termo,agora}) {
- return computadores.flatMap(pc=>{
+ const prioridade=status=>status==='Atenção'?0:status==='Normal'?1:2;
+ const ordenados=[...computadores].sort((a,b)=>prioridade(a.status)-prioridade(b.status)||
+  (a.nomeLoja??'Não informado').localeCompare(b.nomeLoja??'Não informado','pt-BR')||
+  (a.nomeComputador??'').localeCompare(b.nomeComputador??'','pt-BR'));
+ return ordenados.flatMap(pc=>{
   const ambas=pc.conexoes.some(item=>item.tipo==='ethernet')&&pc.conexoes.some(item=>item.tipo==='wifi');
   if (filtro==='ambas'&&!ambas) return [];
   const conexoes=pc.conexoes.length?pc.conexoes:[{tipo:null,ip:null}];
