@@ -2,7 +2,7 @@ import { API_URL, REFRESH_SECONDS } from './config.js?v=63';
 import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=64';
 import { origemDaResposta, indicadorDados } from './status-dados.js';
 import {cadastroQueue, lockCadastro, unlockCadastro} from "./cadastro-fila.js";
-import { iniciarSomaShield } from './somashield-ui.js?v=11';
+import { iniciarSomaShield } from './somashield-ui.js?v=12';
 const sessionKey='dashhughes-session', perfilKey='dashsoma-perfil';
 let fonteDados={modo:'conectando'};
 const podeEditar=()=>sessionStorage.getItem(perfilKey)==='master'&&!['backup','sem-data','sem-conexao'].includes(fonteDados.modo);
@@ -18,6 +18,7 @@ const categories=[
 const periods=[['now-15m','15 min'],['now-1h','1 hora'],['now-6h','6 horas'],['now-24h','24 horas'],['now-30d','30 dias']];
 let period=periods.some(([value])=>value===params.get('from'))?params.get('from'):'now-30d';
 let panels=[],incidents=[],updated=0,query='',selected='all',limit=10;
+let resumoSomaShield=null;
 let charts=[],timer,activeRequest;
 const hiddenLines=new Set();
 const detail=document.querySelector('[data-detail]');
@@ -493,6 +494,45 @@ function distribution(){
  };
  report.disabled=incidents.length===0;
  box.append(list,report);return box;
+}
+function cartaoSomaShield(){
+ const box=surface('somashield-home-card');
+ const titulo=node('h2','Saúde das Lojas SomaShield');
+ const total=node('div',undefined,'somashield-home-total');
+ total.append(node('strong',resumoSomaShield?format.format(resumoSomaShield.computadoresAtivos):'—'),
+  node('span','computadores com SomaShield ativo'));
+ const corpo=node('div',undefined,'somashield-home-body');
+ const area=node('div',undefined,'somashield-home-chart');
+ const legend=node('div',undefined,'somashield-home-legend');
+ const linhas=[
+  ['Lojas alarmadas',resumoSomaShield?.lojasAlarmadas,'#ff575e'],
+  ['Lojas com status Normal',resumoSomaShield?.lojasNormal,'#36d79a'],
+ ];
+ if(!resumoSomaShield){
+  area.append(node('span','Resumo indisponível','somashield-home-empty'));
+ }else if(window.Chart){
+  const canvas=node('canvas');canvas.setAttribute('role','img');
+  canvas.setAttribute('aria-label','Saúde das Lojas SomaShield: '+linhas.map(([nome,valor])=>nome+' '+valor).join(', '));
+  area.append(canvas);
+  const valores=linhas.map(([,valor])=>valor??0);
+  queueMicrotask(()=>{
+   if(!canvas.isConnected||!window.Chart)return;
+   const grafico=new window.Chart(canvas,{type:'doughnut',data:{labels:linhas.map(([nome])=>nome),datasets:[{
+    data:valores.some(Boolean)?valores:[1],backgroundColor:valores.some(Boolean)?linhas.map(([, ,cor])=>cor):['#263442'],
+    borderColor:'#101923',borderWidth:3,hoverOffset:3,
+   }]},options:{responsive:true,maintainAspectRatio:false,cutout:'66%',plugins:{legend:{display:false},tooltip:{enabled:valores.some(Boolean)}}}});
+   charts.push(grafico);
+  });
+ }else area.append(node('span','Gráfico indisponível','somashield-home-empty'));
+ for(const [nome,valor,cor] of linhas){
+  const linha=node('div',undefined,'somashield-home-line'),swatch=node('span',undefined,'somashield-home-swatch');
+  swatch.style.backgroundColor=cor;
+  linha.append(swatch,node('span',nome),node('strong',valor===undefined?'—':format.format(valor)));
+  legend.append(linha);
+ }
+ corpo.append(area,legend);
+ box.append(titulo,total,corpo,node('p','Lojas com nome cadastrado e status no último relatório; Atenção prevalece quando há estados diferentes na mesma loja. O total considera credenciais ativas no portal.','somashield-home-note'));
+ return box;
 }
 function brandPanel(){
  const box=surface('brand-panel');box.id='lojas';box.append(heading('Lojas afetadas por marca'));
@@ -988,8 +1028,8 @@ function render(){
   counts.forEach(([label,value],index)=>{const kpi=surface('detail-kpi');const metric=node('strong',value);if(index===2)metric.style.color=category.color;kpi.append(node('p',label),metric);if(index>=2&&rows.length)kpi.append(node('small',storeName(index===2?rows[0]:rows.at(-1))));kpis.append(kpi);});
   top.append(kpis,chartPanel(category));content.append(top,detailStores());
  }else{
-  title.textContent='Monitoramento Rede e Impressoras Lojas';subtitle.textContent=stores+' lojas com ocorrência · '+incidents.length+' ocorrências abertas · Firewalls monitorados via Grafana';
-  const chartsRow=node('div',undefined,'chart-layout');chartsRow.append(chartPanel(),distribution());
+  title.textContent='Monitoramento Rede, Impressoras e SomaShield';subtitle.textContent=stores+' lojas com ocorrência · '+incidents.length+' ocorrências abertas · Firewalls monitorados via Grafana';
+  const chartsRow=node('div',undefined,'chart-layout');chartsRow.append(chartPanel(),distribution(),cartaoSomaShield());
   const support=node('div',undefined,'support-layout');const right=node('div',undefined,'support-right');right.append(oldestPanel(),monitoringCards());support.append(brandPanel(),right);content.append(statCards(),cartoesImpressoras(),chartsRow,support,tablePanel());
   const links=node('div');links.id='links';content.append(links);
  }
@@ -1085,8 +1125,8 @@ async function refresh(){
     });
    if(!document.querySelector('.printer-stats-grid'))render();
   }
-  const [summary,problems]=await Promise.all([api('/api/resumo?from='+period+'&to=now',options),api('/api/problemas',options)]);
-  if(controller.signal.aborted)return;aplicarFonte();panels=summary.paineis;allIncidents=problems.ocorrencias;tracking=problems.acompanhamento??tracking;incidents=visibleIncidents();updated=Date.parse(summary.atualizadoEm);status.textContent=tracking?.aviso??(tracking?.ultimaColeta&&Date.now()-tracking.ultimaColeta>900000?'O histórico está sem atualização há mais de 15 minutos. Confira a última coleta antes de usar o relatório.':'');render();
+  const [summary,problems,somaShield]=await Promise.all([api('/api/resumo?from='+period+'&to=now',options),api('/api/problemas',options),api('/api/somashield/resumo',options).catch(()=>null)]);
+  if(controller.signal.aborted)return;aplicarFonte();resumoSomaShield=somaShield;panels=summary.paineis;allIncidents=problems.ocorrencias;tracking=problems.acompanhamento??tracking;incidents=visibleIncidents();updated=Date.parse(summary.atualizadoEm);status.textContent=tracking?.aviso??(tracking?.ultimaColeta&&Date.now()-tracking.ultimaColeta>900000?'O histórico está sem atualização há mais de 15 minutos. Confira a última coleta antes de usar o relatório.':'');render();
  }catch(error){
   if(!controller.signal.aborted){
    fonteDados=atual?.modo==='backup'?atual:{modo:'sem-conexao'};
