@@ -1,3 +1,4 @@
+import { painelLojas } from "./lojas-novas.js?v=1";
 import { API_URL, REFRESH_SECONDS } from './config.js?v=63';
 import { renderImpressoras, resumoImpressoras } from './impressoras-ui.js?v=64';
 import { origemDaResposta, indicadorDados } from './status-dados.js';
@@ -67,12 +68,37 @@ if(login){
  login.addEventListener('submit',async event=>{
   event.preventDefault();const button=login.querySelector('button');button.disabled=true;
   try{
-   const data=await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:login.elements.user.value,password:login.elements.password.value})});
+   const {user,password,novaSenha,confirmar}=login.elements;
+   const troca=document.querySelector('#troca');
+   if(!troca.hidden&&novaSenha.value!==confirmar.value)throw Error('As senhas não coincidem.');
+   const dados={user:user.value,password:password.value};
+   if(!troca.hidden)dados.novaSenha=novaSenha.value;
+   const data=await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});
+   if(data.trocaObrigatoria){
+    troca.hidden=false;
+    user.readOnly=password.readOnly=true;
+    novaSenha.disabled=confirmar.disabled=false;
+    novaSenha.required=confirmar.required=true;
+    button.textContent='Salvar nova senha';
+    login.querySelector('h1').textContent='Primeiro acesso';
+    status.textContent='Crie sua senha pessoal para acessar o painel.';
+    novaSenha.focus();
+    return;
+   }
+   if(data.senhaAlterada){
+    login.reset();
+    user.readOnly=password.readOnly=false;
+    troca.hidden=novaSenha.disabled=confirmar.disabled=true;
+    button.textContent=login.querySelector('h1').textContent='Entrar';
+    status.textContent='Senha alterada. Entre com sua nova senha.';
+    user.focus();
+    return;
+   }
    if(!['master','viewer'].includes(data.perfil))throw new Error('O serviço não informou um perfil reconhecido.');
    if(data.perfil==='master')await unlockCadastro(login.elements.user.value,login.elements.password.value);
    sessionStorage.setItem(perfilKey,data.perfil);
    sessionStorage.setItem(sessionKey,data.token);location.replace('./?v=51');
-  }catch(error){status.textContent=error.message;}finally{button.disabled=false;login.elements.password.value='';}
+  }catch(error){status.textContent=error.message;}finally{button.disabled=false;if(!login.elements.password.readOnly)login.elements.password.value='';}
  });
 }
 function timestamp(value){
@@ -1032,7 +1058,7 @@ function render(){
  }else{
   title.textContent='Monitoramento Rede, Impressoras e SomaShield';subtitle.textContent=stores+' lojas com ocorrência · '+incidents.length+' ocorrências abertas · Firewalls monitorados via Grafana';
   const chartsRow=node('div',undefined,'chart-layout');chartsRow.append(chartPanel(),distribution(),cartaoSomaShield());
-  const support=node('div',undefined,'support-layout');const right=node('div',undefined,'support-right');right.append(oldestPanel(),monitoringCards());support.append(brandPanel(),right);content.append(statCards(),cartoesImpressoras(),chartsRow,support,tablePanel());
+  const support=node('div',undefined,'support-layout');const right=node('div',undefined,'support-right');right.append(painelLojas(oldestPanel(),api,authOptions,podeEditar),monitoringCards());support.append(brandPanel(),right);content.append(statCards(),cartoesImpressoras(),chartsRow,support,tablePanel());
   const links=node('div');links.id='links';content.append(links);
  }
  if(focused==='search-stores'){const input=document.querySelector('#search-stores');input?.focus();input?.setSelectionRange(selection,selection);}

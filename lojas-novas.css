@@ -1,0 +1,34 @@
+.linha-lojas{display:grid;grid-template-columns:clamp(148px,24%,225px) minmax(0,1fr);gap:12px;min-width:0}
+.linha-lojas .oldest-panel{min-width:0}
+.linha-lojas .novas-card{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;height:auto;padding:17px;cursor:pointer;color:inherit;font:inherit;text-align:left;white-space:normal}
+.novas-card strong{font-size:40px;color:#078b84}
+.novas-card span{font-size:13px}
+.novas-card:hover{outline:2px solid #078b84}
+dialog.novas{margin:auto;width:min(96vw,1420px);max-height:90vh;border:none;border-radius:18px;padding:24px;color:#17334c;background:white;overflow:auto}
+.novas::backdrop{background:#081f39aa}
+.novas header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.novas h2{margin:0 auto 12px 0}
+.novas button{border:0;border-radius:8px;background:#11665f;color:white;padding:9px 12px;cursor:pointer;font:inherit;height:auto}
+.novas button:hover{background:#15435a}
+.novas table{border-collapse:collapse;width:100%;font-size:13px}
+.novas :is(th,td){padding:12px;vertical-align:top;text-align:left;white-space:pre-line;overflow-wrap:anywhere;min-width:110px;border-bottom:1px solid #dae4eb;color:#17334c}
+.novas th{background:#edf5f6}
+.novas td:first-child{min-width:175px}
+.novas td button{display:block;margin-top:6px;font-size:12px;padding:6px}
+.novas .inaugurada{color:#bc1826}
+.novas form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.novas fieldset{border:1px solid #cadbe4;padding:14px;border-radius:12px;min-width:0}
+.novas label{display:block;font-size:14px;margin-bottom:6px}
+.novas :is(input,textarea,select){display:block;width:100%;padding:8px;border:1px solid #b8ccd9;background:white;color:#17334c;border-radius:6px;font:inherit;box-sizing:border-box}
+.novas input[type=checkbox]{display:inline;width:18px;height:18px;margin-left:10px}
+.novas form>label:last-of-type{grid-column:1/-1}
+@media(max-width:700px){.linha-lojas,.novas form{grid-template-columns:1fr}.novas-card{gap:10px}}
+@media print{
+ @page{size:landscape;margin:10mm}
+ body:has(.novas)>:not(.novas),.novas button{display:none!important}
+ body:has(.novas),dialog.novas{position:static!important;display:block;width:100%;max-width:none;height:auto;max-height:none;overflow:visible;padding:0;margin:0}
+ .novas::backdrop{background:transparent}
+ .novas tr{break-inside:avoid}
+ .novas table{table-layout:fixed;min-width:0;font-size:10px}
+ .novas :is(th,td),.novas td:first-child{min-width:0;padding:4px}
+}
