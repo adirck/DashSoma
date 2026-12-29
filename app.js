@@ -1182,7 +1182,8 @@ if(!login){
   const theme=document.querySelector('#tema');theme.setAttribute('aria-label','Tema escuro do centro de operações');theme.title='Tema escuro';theme.disabled=true;
   document.querySelector('#tv').onclick=async()=>{const panel=document.querySelector('#painel');try{if(document.fullscreenElement)await document.exitFullscreen();else await panel.requestFullscreen();}catch{status.textContent='Tela cheia indisponível neste navegador.';}};
   document.addEventListener('fullscreenchange',()=>document.querySelector('#painel').classList.toggle('tv',!!document.fullscreenElement));
-  document.querySelector('.nav a[href$="#links"]').onclick=event=>{
+  const linksNav=document.querySelector('.nav a[href$="#links"]');
+  if(linksNav) linksNav.onclick=event=>{
     event.preventDefault();
     const content=document.querySelector('#loja-conteudo');content.replaceChildren(heading('Links do monitoramento'));
     for(const [label,url]of [['Visão geral','./?v=51'],['Lojas e ocorrências','./?v=51#ocorrencias'],['Histórico dos problemas','./?v=51#historico']]){
