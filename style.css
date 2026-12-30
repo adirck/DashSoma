@@ -121,3 +121,9 @@ body > header > .nav a{white-space:nowrap}
 @media(max-width:1250px){
  body > header > .nav{order:3;width:100%}
 }
+body > header:has(> .nav){position:sticky;top:0;z-index:12}
+body > header > .nav a[href$="/api/token/"],.tv-token:not([hidden]){
+ background:var(--green);color:var(--bg);font-weight:750;border-radius:6px;padding:8px 14px
+}
+.tv-token:not([hidden]){display:block;position:sticky;top:0;z-index:12;width:max-content;margin-left:auto}
+body > header > .nav:has(> a:only-child){margin-left:auto;width:auto;order:0}
